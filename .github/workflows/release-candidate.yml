@@ -1,10 +1,7 @@
-# Release candidate: every check that decides a merge AND a deploy, run on
-# the exact commit (sandmill-infra/ip-approval/PLAN.md). The public staging
-# mirror runs it on every push, and sandmill-infra/bin/ip-submit.sh refuses
-# a commit unless all of these jobs passed there. The canonical repo runs
-# the identical workflow on every pull request to main, and branch
-# protection requires every job. No path filters: a job that does not run
-# is a failure, never a pass by absence.
+# Release candidate: every check that decides a deploy, run on the exact
+# commit. release.yml calls it on every push to main and deploys only if
+# every job passed; pull requests run it too. No path filters: a job that
+# does not run is a failure, never a pass by absence.
 #
 # Jobs: the Rust workspace and the agent-cli tests (both run inside a
 # loopback-only network namespace, so no test can depend on Bluesky, DNS or
@@ -14,16 +11,17 @@
 # probed. Local equivalent: `make release-check`.
 name: release-candidate
 on:
-  push:
-    branches-ignore: [main]
+  workflow_call: {}
   pull_request:
     branches: [main]
   workflow_dispatch: {}
 permissions:
   contents: read
 concurrency:
-  group: release-candidate-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer PR push cancels the older run; release.yml runs are never
+  # cancelled here (it serializes itself).
+  group: release-candidate-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1

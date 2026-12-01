@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The fast local loop for what .github/workflows/release-candidate.yml checks
-# on the staging mirror (sandmill-infra/ip-approval/PLAN.md). The mirror run,
-# not this script, qualifies a commit for submission. Runs every step, prints
+# (release.yml runs it on every push to main and gates the deploy); an
+# optional pre-flight. Runs every step, prints
 # one line per step, and exits non-zero if any step failed or the run left
 # the tree dirty.
 #

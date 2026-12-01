@@ -1,0 +1,77 @@
+# Push to main = release. Every release-candidate check runs once on the
+# pushed commit; each app whose files changed since the last successful
+# release then deploys, and only if every check passed. A failed check
+# blocks the deploy, not the push: main can be briefly ahead of production,
+# and the next push (or a re-run) picks the change up again, because
+# "changed" is measured from the last successful release, not from the
+# previous push.
+#
+# Deploy workflows keep workflow_dispatch for a manual deploy that skips the
+# checks.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+# One release at a time, never cancelled half-way through a deploy.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      bridge: ${{ steps.c.outputs.bridge }}
+      publish: ${{ steps.c.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: c
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' || true)"
+          [ -n "$base" ] || base="$BEFORE"
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "changes since $base"
+            files="$(git diff --name-only "$base" HEAD)"
+          else
+            echo "no usable base: treating every app as changed"
+            files="ALL"
+          fi
+          printf '%s\n' "$files"
+          # app <name> <path regex>: what goes into that app's image.
+          app() {
+            if [ "$files" = ALL ] || grep -qE "$2" <<<"$files"; then v=true; else v=false; fi
+            echo "$1=$v" | tee -a "$GITHUB_OUTPUT"
+          }
+          app bridge  '.'  # the bridge image is the whole repo
+          app publish '^(agent-cli/|scripts/publish-status\.mjs$|\.github/workflows/publish\.yml$)'
+
+  checks:
+    uses: ./.github/workflows/release-candidate.yml
+
+  deploy-bridge:
+    needs: [changes, checks]
+    if: needs.changes.outputs.bridge == 'true'
+    uses: ./.github/workflows/deploy-bridge.yml
+    secrets: inherit
+    permissions: { contents: read, packages: write }
+
+  publish:
+    needs: [changes, checks]
+    if: needs.changes.outputs.publish == 'true'
+    uses: ./.github/workflows/publish.yml
+    secrets: inherit
+    permissions: { contents: read, id-token: write }

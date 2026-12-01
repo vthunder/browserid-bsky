@@ -8,19 +8,15 @@
 # publish.yml.
 name: publish
 
+# Runs from release.yml after every release-candidate check passed, when
+# agent-cli changed. workflow_dispatch runs it by hand.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "agent-cli/**"
-      - "scripts/publish-status.mjs"
-      - ".github/workflows/publish.yml"
+  workflow_call: {}
   workflow_dispatch: {}
 
 jobs:
   npm:
-    # Only the canonical repo deploys/publishes; the public staging mirror
-    # (vthunder/browserid-bsky-staging) runs release-candidate.yml only.
+    # Only the canonical repo publishes (forks run this file too).
     if: github.repository == 'vthunder/browserid-bsky'
     runs-on: ubuntu-latest
     permissions:
