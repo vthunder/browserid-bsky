@@ -20,4 +20,29 @@ ignore = [
     # browserid-dnssec, not a lockfile change here. The encode side is our own
     # queries (short names), so not attacker driven. Review: 2027-02-01.
     "RUSTSEC-2026-0119",
+    # hickory-proto 0.25.2 (browserid-dnssec, via browserid-core): advisories published 2026-11. Fixed only in hickory 0.26
+    # (a major bump with API changes in those crates), or not at all. The
+    # DNSSEC validation bugs do not apply: neither crate uses hickory's
+    # validator (browserid-dnssec trusts the resolver's AD bit over DoT;
+    # sbo-core runs with validation off). Text-format parser panics: wire
+    # format only. Record-count amplification: one lookup's memory.
+    # Review: 2026-12-15 (browserid-ng-2n93: the 0.26 upgrade).
+    "RUSTSEC-2026-0487",
+    "RUSTSEC-2026-0489",
+    "RUSTSEC-2026-0490",
+    "RUSTSEC-2026-0491",
+    "RUSTSEC-2026-0504",
+    "RUSTSEC-2026-0505",
+    "RUSTSEC-2026-0511",
+    "RUSTSEC-2026-0512",
+    "RUSTSEC-2026-0530",
+    "RUSTSEC-2026-0531",
+    "RUSTSEC-2026-0532",
+    "RUSTSEC-2026-0549",
+    "RUSTSEC-2026-0550",
+    "RUSTSEC-2026-0551",
+    # curve25519-dalek 4.1.3 AVX-512 backend: compiled only on nightly in
+    # 4.0-4.1.3; every build here is stable (Dockerfile and CI pin 1.93).
+    # Patched in 5.1, a major bump through ed25519-dalek. Review: 2026-12-15.
+    "RUSTSEC-2026-0620",
 ]
