@@ -68,7 +68,7 @@ pub struct BridgeState {
     /// The broker's issuer keys — used ONLY to verify its signed warrant
     /// status lists for revocation re-checks (a status-list client, not a
     /// verifier)
-    pub broker_keys: browserid_core::IssuerKeys,
+    pub broker_keys: BrokerKeys,
     pub status_cache: Arc<StatusCache>,
     pub store: Store,
     pub pds: PdsClient,
@@ -161,5 +161,55 @@ impl BridgeState {
             )
             .fallback(routes::proxy)
             .with_state(state)
+    }
+}
+
+/// The broker's issuer keys, resolved when first needed and again every ten
+/// minutes, so a key the broker rotates in is picked up without a restart
+/// and a broker that is unreachable at boot does not stop the bridge from
+/// starting. A failed re-resolution keeps the keys already held.
+pub struct BrokerKeys {
+    source: Option<(String, String)>,
+    held: tokio::sync::RwLock<Option<(std::time::Instant, browserid_core::IssuerKeys)>>,
+}
+
+impl BrokerKeys {
+    const MAX_AGE: std::time::Duration = std::time::Duration::from_secs(600);
+
+    /// Keys resolved from `authority`'s authenticated `_browserid` record.
+    pub fn resolving(broker_url: &str, authority: &str) -> Self {
+        Self { source: Some((broker_url.to_string(), authority.to_string())), held: tokio::sync::RwLock::new(None) }
+    }
+
+    /// Keys given up front and never re-resolved (tests).
+    pub fn fixed(keys: browserid_core::IssuerKeys) -> Self {
+        Self { source: None, held: tokio::sync::RwLock::new(Some((std::time::Instant::now(), keys))) }
+    }
+
+    pub async fn get(&self) -> Result<browserid_core::IssuerKeys, String> {
+        let held = self.held.read().await.clone();
+        let Some((broker_url, authority)) = &self.source else {
+            return held.map(|(_, k)| k).ok_or_else(|| "no broker keys".to_string());
+        };
+        if let Some((at, keys)) = &held {
+            if at.elapsed() < Self::MAX_AGE {
+                return Ok(keys.clone());
+            }
+        }
+        match issuer::resolve(broker_url, authority).await {
+            Some(keys) => {
+                *self.held.write().await = Some((std::time::Instant::now(), keys.clone()));
+                Ok(keys)
+            }
+            None => held
+                .map(|(_, k)| k)
+                .ok_or_else(|| format!("could not resolve the issuer keys of the broker ({authority})")),
+        }
+    }
+
+    /// Refresh the broker-signed status list at `uri` into `cache`.
+    pub async fn refresh(&self, cache: &StatusCache, uri: &str) -> Result<(), String> {
+        let keys = self.get().await?;
+        cache.refresh_with_keys(uri, &keys).await.map(|_| ()).map_err(|e| e.to_string())
     }
 }

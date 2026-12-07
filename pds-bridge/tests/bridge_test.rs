@@ -169,7 +169,7 @@ async fn bridge(idp: &KeyPair, revoked: &[u64]) -> (axum_test::TestServer, Arc<S
         origin: ORIGIN.to_string(),
         handle_domain: "at.browserid.test".to_string(),
         broker_url: mock_broker(idp.public_key()).await,
-        broker_keys: browserid_core::IssuerKeys::single(idp.public_key()).unwrap(),
+        broker_keys: pds_bridge::BrokerKeys::fixed(browserid_core::IssuerKeys::single(idp.public_key()).unwrap()),
         status_cache: cache.clone(),
         store: Store::open_in_memory().unwrap(),
         pds: PdsClient::new(mock_pds(captures.clone()).await, "admin-secret"),
@@ -440,7 +440,7 @@ async fn dropped_label_consumers_release_their_connections() {
         origin: ORIGIN.to_string(),
         handle_domain: "at.browserid.test".to_string(),
         broker_url: "https://broker.invalid".to_string(),
-        broker_keys: browserid_core::IssuerKeys::single(idp.public_key()).unwrap(),
+        broker_keys: pds_bridge::BrokerKeys::fixed(browserid_core::IssuerKeys::single(idp.public_key()).unwrap()),
         status_cache: Arc::new(StatusCache::new()),
         store: Store::open_in_memory().unwrap(),
         pds: PdsClient::new("http://pds.invalid".to_string(), "admin-secret"),
@@ -541,7 +541,7 @@ async fn a_warrant_status_list_is_refreshed_on_a_cold_cache() {
         // Unreachable on purpose: if the local path bailed out, the fallback
         // to the hosted verifier could not rescue this and the test fails.
         broker_url: "http://127.0.0.1:1".to_string(),
-        broker_keys: browserid_core::IssuerKeys::single(idp_key.public_key()).unwrap(),
+        broker_keys: pds_bridge::BrokerKeys::fixed(browserid_core::IssuerKeys::single(idp_key.public_key()).unwrap()),
         status_cache: cache.clone(),
         store: Store::open_in_memory().unwrap(),
         pds: PdsClient::new(mock_pds(captures).await, "admin-secret"),

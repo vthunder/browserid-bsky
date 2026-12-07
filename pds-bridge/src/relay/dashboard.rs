@@ -465,7 +465,7 @@ pub async fn agents(State(state): State<S>, headers: HeaderMap) -> Result<Respon
         let Ok(parsed) = browserid_core::device::Warrant::parse(&w.warrant_jws) else { continue };
         if let Some(r) = &parsed.claims().status {
             if state.status_cache.age(&r.uri).is_none_or(|a| a > crate::routes::STATUS_MAX_AGE) {
-                if let Err(e) = state.status_cache.refresh_with_keys(&r.uri, &state.broker_keys).await {
+                if let Err(e) = state.broker_keys.refresh(&state.status_cache, &r.uri).await {
                     tracing::warn!(uri = %r.uri, "warrant status refresh failed: {e}");
                 }
             }

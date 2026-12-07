@@ -425,7 +425,7 @@ pub(crate) mod tests {
             origin: idp.origin.clone(),
             handle_domain: "at.browserid.test".into(),
             broker_url: "https://broker.invalid".into(),
-            broker_keys: browserid_core::IssuerKeys::single(KeyPair::generate().public_key()).unwrap(),
+            broker_keys: crate::BrokerKeys::fixed(browserid_core::IssuerKeys::single(KeyPair::generate().public_key()).unwrap()),
             status_cache: status_cache.clone(),
             store: crate::store::Store::open_in_memory().unwrap(),
             pds: crate::pds::PdsClient::new("http://127.0.0.1:1".to_string(), "admin"),

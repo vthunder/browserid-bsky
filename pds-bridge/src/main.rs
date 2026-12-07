@@ -35,9 +35,9 @@ async fn main() {
         .expect("failed to build HTTP client");
 
     // The broker's issuer keys: they verify its signed warrant status lists
-    // for the live revocation re-check. Resolved once, here, from its
-    // authenticated `_browserid` record; a key the broker adds later is not
-    // known until restart. Verification of presentations is outsourced to
+    // for the live revocation re-check. Resolved from its authenticated
+    // `_browserid` record when needed and re-resolved every ten minutes
+    // (`BrokerKeys`). Verification of presentations is outsourced to
     // {broker_url}/verify (see lib.rs).
     let broker_authority = reqwest::Url::parse(&broker_url)
         .ok()
@@ -49,9 +49,10 @@ async fn main() {
             })
         })
         .expect("bad BROKER_URL");
-    let broker_keys = pds_bridge::issuer::resolve(&broker_url, &broker_authority)
-        .await
-        .expect("could not resolve the broker's issuer keys");
+    let broker_keys = pds_bridge::BrokerKeys::resolving(&broker_url, &broker_authority);
+    if let Err(e) = broker_keys.get().await {
+        tracing::warn!("{e}; warrant status checks fail closed until it resolves");
+    }
 
     // Labeler (optional): k256 signing key → signs labels for verified posts.
     let labeler = std::env::var("LABELER_K256_PRIVATE_KEY_HEX").ok().map(|hex| {

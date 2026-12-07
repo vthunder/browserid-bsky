@@ -144,7 +144,7 @@ pub(crate) async fn verify_locally(
     // hosted verifier to save it.
     if let Some(r) = &pres.warrant.claims().status {
         if state.status_cache.age(&r.uri).is_none_or(|a| a > STATUS_MAX_AGE) {
-            if let Err(e) = state.status_cache.refresh_with_keys(&r.uri, &state.broker_keys).await {
+            if let Err(e) = state.broker_keys.refresh(&state.status_cache, &r.uri).await {
                 tracing::warn!(uri = %r.uri, "warrant status list refresh failed: {e}");
             }
         }
@@ -874,7 +874,7 @@ async fn authorize_token(state: &S, headers: &HeaderMap) -> Result<crate::store:
         // so a failed refresh degrades to the ttl+grace window, not a 403.
         let mut verdict = state.status_cache.check_within(&r, STATUS_MAX_AGE);
         if verdict == StatusVerdict::Unknown {
-            let _ = state.status_cache.refresh_with_keys(&r.uri, &state.broker_keys).await;
+            let _ = state.broker_keys.refresh(&state.status_cache, &r.uri).await;
             verdict = state.status_cache.check(&r);
         }
         match verdict {
@@ -2459,7 +2459,7 @@ async fn scoped_call(
         let r = StatusRef { uri: uri_s.clone(), idx: *idx };
         let mut verdict = state.status_cache.check_within(&r, STATUS_MAX_AGE);
         if verdict == StatusVerdict::Unknown {
-            if let Err(e) = state.status_cache.refresh_with_keys(&r.uri, &state.broker_keys).await {
+            if let Err(e) = state.broker_keys.refresh(&state.status_cache, &r.uri).await {
                 tracing::warn!(uri = %r.uri, "status refresh failed: {e}");
             }
             verdict = state.status_cache.check(&r);
