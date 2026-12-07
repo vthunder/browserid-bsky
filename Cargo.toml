@@ -14,10 +14,11 @@ repository = "https://github.com/vthunder/browserid-bsky"
 [workspace.dependencies]
 # browserid-ng protocol crates (git; Cargo.lock pins the rev — bump with
 # `cargo update -p browserid-core -p browserid-rp`)
-browserid-core = { git = "https://github.com/vthunder/browserid-ng", branch = "main" }
-browserid-rp = { git = "https://github.com/vthunder/browserid-ng", branch = "main" }
-browserid-dnssec = { git = "https://github.com/vthunder/browserid-ng", branch = "main" }
-browserid-agent = { git = "https://github.com/vthunder/browserid-ng", branch = "main" }
+browserid-core = { path = "../browserid-ng/browserid-core" }
+browserid-rp = { path = "../browserid-ng/browserid-rp" }
+browserid-dnssec = { path = "../browserid-ng/browserid-dnssec" }
+browserid-agent = { path = "../browserid-ng/browserid-agent" }
+browserid-verifier = { path = "../browserid-ng/browserid-verifier" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

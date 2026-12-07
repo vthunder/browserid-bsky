@@ -272,8 +272,8 @@
   // ---- issuance -----------------------------------------------------------
   function issuePair(holder) {
     return post('/idp/device_cert', Object.assign({
-      device_pubkey: { algorithm: 'Ed25519', publicKey: params.device_pubkey },
-      config_pubkey: { algorithm: 'Ed25519', publicKey: params.config_pubkey }
+      device_pubkey: params.device_pubkey,
+      config_pubkey: params.config_pubkey
     }, holder ? { holder: holder } : {}));
   }
 
@@ -295,8 +295,8 @@
         return fail('This browser is signed in as ' + selfIdentity + ', not ' + params.user_email + '.');
       }
       userCerts = post('/idp/device_cert', Object.assign({
-        device_pubkey: { algorithm: 'Ed25519', publicKey: params.user_device_pubkey },
-        config_pubkey: { algorithm: 'Ed25519', publicKey: params.user_config_pubkey }
+        device_pubkey: params.user_device_pubkey,
+        config_pubkey: params.user_config_pubkey
       }, params.user_holder ? { holder: params.user_holder } : {})).then(function (res) {
         if (!res.ok || !res.body.device_cert || !res.body.config_cert) {
           throw new Error((res.body && res.body.error) || 'user cert issuance failed');
@@ -306,7 +306,7 @@
     }
     return userCerts.then(function (user) {
       return post('/idp/agent_device_cert', {
-        agent_pubkey: { algorithm: 'Ed25519', publicKey: params.agent_pubkey },
+        agent_pubkey: params.agent_pubkey,
         agent_email: agentEmail,
         holder: params.holder
       }).then(function (res) {

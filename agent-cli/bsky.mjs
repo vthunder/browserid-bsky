@@ -46,7 +46,7 @@ export function attestationClaims({ did, contentHash: hash, nonce, iat = Math.fl
   };
 }
 
-/** Sign claims with the access key. Detached: base64url raw Ed25519 over the
+/** Sign claims with the access key. Detached: base64url raw signature over the
  *  canonical claim bytes. */
 export function signAttestation(claims, accessKey) {
   return accessKey.sign(canonicalJson(claims));

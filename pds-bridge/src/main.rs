@@ -34,36 +34,24 @@ async fn main() {
         .build()
         .expect("failed to build HTTP client");
 
-    // The broker's key — verifies its signed warrant status lists for the
-    // live revocation re-check. Resolved from the broker's `_browserid`
-    // DNSSEC record (the sole root of trust; 2026-08-25 sweep — support
-    // documents no longer serve keys, and reading one was a downgrade
-    // vector). Verification of presentations is outsourced to
+    // The broker's issuer keys: they verify its signed warrant status lists
+    // for the live revocation re-check. Resolved once, here, from its
+    // authenticated `_browserid` record; a key the broker adds later is not
+    // known until restart. Verification of presentations is outsourced to
     // {broker_url}/verify (see lib.rs).
-    let broker_host = reqwest::Url::parse(&broker_url)
+    let broker_authority = reqwest::Url::parse(&broker_url)
         .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
+        .and_then(|u| {
+            let host = u.host_str()?.to_string();
+            Some(match u.port() {
+                Some(p) => format!("{host}:{p}"),
+                None => host,
+            })
+        })
         .expect("bad BROKER_URL");
-    let broker_key = if broker_host == "localhost" || broker_host.starts_with("127.") {
-        // DEV exception (localhost only, mirroring the broker's own): no
-        // DNSSEC exists for localhost, and a localhost broker can never be a
-        // production origin — its dev doc serves the key.
-        let doc: browserid_core::discovery::SupportDocument = http
-            .get(format!("{broker_url}/.well-known/browserid"))
-            .send()
-            .await
-            .and_then(|r| r.error_for_status())
-            .expect("broker unreachable")
-            .json()
-            .await
-            .expect("bad broker support document");
-        doc.public_key.expect("dev broker support document has no key")
-    } else {
-        let dns = browserid_dnssec::DnsFetcher::new().expect("dns fetcher");
-        browserid_dnssec::resolve_idp_key(&dns, &broker_host)
-            .await
-            .expect("could not resolve the broker key from its _browserid DNSSEC record")
-    };
+    let broker_keys = pds_bridge::issuer::resolve(&broker_url, &broker_authority)
+        .await
+        .expect("could not resolve the broker's issuer keys");
 
     // Labeler (optional): k256 signing key → signs labels for verified posts.
     let labeler = std::env::var("LABELER_K256_PRIVATE_KEY_HEX").ok().map(|hex| {
@@ -83,7 +71,13 @@ async fn main() {
     // The bsky-handle IdP (bean tw1d): this deployment is also the browserid
     // primary for its own origin. Off unless IDP_ENABLED is set, because
     // standing it up means publishing a DNS key and an OAuth client.
-    let status_cache = Arc::new(StatusCache::new());
+    // A local development broker serves its status lists over http on
+    // loopback; nothing else may.
+    let status_cache = Arc::new(if pds_bridge::issuer::is_local(&broker_authority) {
+        StatusCache::new().allow_private_hosts()
+    } else {
+        StatusCache::new()
+    });
     let idp = std::env::var("IDP_ENABLED")
         .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .then(|| {
@@ -95,9 +89,9 @@ async fn main() {
     if let Some(i) = &idp {
         tracing::info!(
             domain = %i.domain,
-            "bsky-handle IdP enabled — publish _browserid.{} TXT with this key: {}",
+            "bsky-handle IdP enabled — publish _browserid.{} TXT: v=browserid2; key={}",
             i.domain,
-            i.keypair.public_key().to_base64()
+            i.keypair.public_key().key_hash()
         );
     }
 
@@ -122,7 +116,7 @@ async fn main() {
         origin: origin.clone(),
         handle_domain,
         broker_url,
-        broker_key,
+        broker_keys,
         // Fail-closed (4lxl): unknown/stale warrant status → reject.
         status_cache,
         store: Store::open(&db_path).expect("failed to open bridge db"),

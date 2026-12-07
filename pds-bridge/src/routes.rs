@@ -144,7 +144,7 @@ pub(crate) async fn verify_locally(
     // hosted verifier to save it.
     if let Some(r) = &pres.warrant.claims().status {
         if state.status_cache.age(&r.uri).is_none_or(|a| a > STATUS_MAX_AGE) {
-            if let Err(e) = state.status_cache.refresh(&r.uri, &state.broker_key).await {
+            if let Err(e) = state.status_cache.refresh_with_keys(&r.uri, &state.broker_keys).await {
                 tracing::warn!(uri = %r.uri, "warrant status list refresh failed: {e}");
             }
         }
@@ -804,8 +804,8 @@ async fn fully_verified(state: &S, did: &str, rkey: &str) -> Option<(String, Str
     if w.audience != state.origin || Utc::now().timestamp() >= w.exp {
         return None;
     }
-    match resolve_issuer_key(state, &cc.claims().iss).await {
-        Some(k) if cc.verify(&k).is_ok() => {}
+    match resolve_issuer_keys(state, &cc.claims().iss).await {
+        Some(k) if cc.verify_issuer(&k).is_ok() => {}
         _ => return None,
     }
     if prov["attributedTo"].as_str() != Some(grantor.as_str())
@@ -822,7 +822,7 @@ async fn fully_verified(state: &S, did: &str, rkey: &str) -> Option<(String, Str
     let post = get_record(state, &pds, did, "app.bsky.feed.post", rkey).await;
     let (Some(cl), Some(a), Some(rec)) = (claims, acc, post) else { return None };
     let ac = a.claims();
-    let idp_ok = matches!(resolve_issuer_key(state, &ac.iss).await, Some(k) if a.verify(&k).is_ok());
+    let idp_ok = matches!(resolve_issuer_keys(state, &ac.iss).await, Some(k) if a.verify_issuer(&k).is_ok());
     let ok = cl.verify(&ac.access_key, sig)
         && ac.identity == *grantee
         && cl.content_hash == crate::attestation::content_hash(&rec)
@@ -874,7 +874,7 @@ async fn authorize_token(state: &S, headers: &HeaderMap) -> Result<crate::store:
         // so a failed refresh degrades to the ttl+grace window, not a 403.
         let mut verdict = state.status_cache.check_within(&r, STATUS_MAX_AGE);
         if verdict == StatusVerdict::Unknown {
-            let _ = state.status_cache.refresh(&r.uri, &state.broker_key).await;
+            let _ = state.status_cache.refresh_with_keys(&r.uri, &state.broker_keys).await;
             verdict = state.status_cache.check(&r);
         }
         match verdict {
@@ -1128,8 +1128,8 @@ pub async fn attributed_post(
     }
     // Chain the access cert to its IdP (advisory well-known; the authoritative
     // DNSSEC check happens at token exchange via the hosted verifier).
-    match resolve_issuer_key(&state, &ac.iss).await {
-        Some(k) if access_cert.verify(&k).is_ok() => {}
+    match resolve_issuer_keys(&state, &ac.iss).await {
+        Some(k) if access_cert.verify_issuer(&k).is_ok() => {}
         _ => return err(StatusCode::FORBIDDEN, "invalid_grant", "access cert not verifiable to its IdP"),
     }
 
@@ -1957,7 +1957,7 @@ pub async fn verify(State(state): State<S>, axum::extract::Query(q): axum::extra
     // authoritative DNSSEC-rooted check runs at post time via the hosted
     // verifier — stated in the receipt).
     let iss = cc.claims().iss.clone();
-    let idp_key = resolve_issuer_key(&state, &iss).await;
+    let idp_key = resolve_issuer_keys(&state, &iss).await;
 
     let mut checks = serde_json::Map::new();
     let mut ok = true;
@@ -1968,7 +1968,7 @@ pub async fn verify(State(state): State<S>, axum::extract::Query(q): axum::extra
     check("warrant_signed_by_config_cert", warrant.verify(cc.public_key()).is_ok(), &mut checks, &mut ok);
     check("config_cert_authoritative_for_grantor", cc.authorizes_identity(&grantor), &mut checks, &mut ok);
     match &idp_key {
-        Some(k) => check("config_cert_signed_by_idp", cc.verify(k).is_ok(), &mut checks, &mut ok),
+        Some(k) => check("config_cert_signed_by_idp", cc.verify_issuer(k).is_ok(), &mut checks, &mut ok),
         None => check("config_cert_signed_by_idp", false, &mut checks, &mut ok),
     }
     check("audience_is_this_bridge", wc.audience == state.origin, &mut checks, &mut ok);
@@ -1993,8 +1993,8 @@ pub async fn verify(State(state): State<S>, axum::extract::Query(q): axum::extra
                 let acc_claims = acc.claims();
                 check("attestation_signed_by_grantee", cl.verify(&acc.claims().access_key, sig), &mut checks, &mut att_ok);
                 check("access_cert_is_grantee", acc_claims.identity == grantee, &mut checks, &mut att_ok);
-                let idp2 = resolve_issuer_key(&state, &acc_claims.iss).await;
-                check("access_cert_signed_by_idp", idp2.map(|k| acc.verify(&k).is_ok()).unwrap_or(false), &mut checks, &mut att_ok);
+                let idp2 = resolve_issuer_keys(&state, &acc_claims.iss).await;
+                check("access_cert_signed_by_idp", idp2.map(|k| acc.verify_issuer(&k).is_ok()).unwrap_or(false), &mut checks, &mut att_ok);
                 check("content_hash_matches_post", cl.content_hash == crate::attestation::content_hash(rec), &mut checks, &mut att_ok);
                 check("attestation_within_cert_validity", cl.iat < acc_claims.exp, &mut checks, &mut att_ok);
                 check("nonce_matches_provenance", prov["nonce"].as_str() == Some(cl.nonce.as_str()), &mut checks, &mut att_ok);
@@ -2051,13 +2051,12 @@ pub async fn verify(State(state): State<S>, axum::extract::Query(q): axum::extra
     }
 }
 
-/// An issuer's key, from its `_browserid` DNSSEC record — the sole root of
-/// trust (2026-08-25 sweep: support documents no longer serve keys, and
-/// trusting a TLS-served key was a downgrade vector). `None` when the domain
-/// has no Secure record — verification then fails, correctly.
-async fn resolve_issuer_key(_state: &S, domain: &str) -> Option<browserid_core::PublicKey> {
-    let dns = browserid_dnssec::DnsFetcher::new().ok()?;
-    browserid_dnssec::resolve_idp_key(&dns, domain).await.ok()
+/// An issuer's keys: the ones its support document serves whose hashes are
+/// in its authenticated `_browserid` record (real DNSSEC at the bar, else
+/// the attester). `None` when the domain is not an issuer — verification
+/// then fails, correctly.
+async fn resolve_issuer_keys(state: &S, domain: &str) -> Option<browserid_core::IssuerKeys> {
+    crate::issuer::resolve(&state.broker_url, domain).await
 }
 
 fn esc(s: &str) -> String {
@@ -2460,7 +2459,7 @@ async fn scoped_call(
         let r = StatusRef { uri: uri_s.clone(), idx: *idx };
         let mut verdict = state.status_cache.check_within(&r, STATUS_MAX_AGE);
         if verdict == StatusVerdict::Unknown {
-            if let Err(e) = state.status_cache.refresh(&r.uri, &state.broker_key).await {
+            if let Err(e) = state.status_cache.refresh_with_keys(&r.uri, &state.broker_keys).await {
                 tracing::warn!(uri = %r.uri, "status refresh failed: {e}");
             }
             verdict = state.status_cache.check(&r);

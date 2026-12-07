@@ -21,6 +21,7 @@
 pub mod attestation;
 pub mod guide;
 pub mod idp;
+pub mod issuer;
 pub mod labeler;
 pub mod pds;
 pub mod relay;
@@ -31,7 +32,6 @@ pub mod ui;
 
 use std::sync::Arc;
 
-use browserid_core::PublicKey;
 use browserid_rp::StatusCache;
 
 use crate::pds::PdsClient;
@@ -65,10 +65,10 @@ pub struct BridgeState {
     pub handle_domain: String,
     /// The hosted verifier's base URL (the broker)
     pub broker_url: String,
-    /// The broker's published key — used ONLY to verify its signed warrant
+    /// The broker's issuer keys — used ONLY to verify its signed warrant
     /// status lists for revocation re-checks (a status-list client, not a
     /// verifier)
-    pub broker_key: PublicKey,
+    pub broker_keys: browserid_core::IssuerKeys,
     pub status_cache: Arc<StatusCache>,
     pub store: Store,
     pub pds: PdsClient,

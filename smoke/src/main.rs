@@ -148,7 +148,7 @@ async fn post(text: &str) {
     // labeler is the trust surface, and a link inside post content is
     // author-controlled (so it can point at a convincing fake verifier).
     // The nonce still guards replay and keys the `/verify?n=` receipt.
-    let nonce = browserid_core::KeyPair::generate().public_key().to_base64();
+    let nonce = browserid_core::KeyPair::generate().public_key().key_hash().trim_start_matches("sha256:").to_string();
     let record = serde_json::json!({
         "$type": "app.bsky.feed.post",
         "text": text,

@@ -48,7 +48,7 @@ test("an attestation signs the exact record and verifies against the access key"
   const record = buildPostRecord({ text: "hi" });
   const claims = attestationClaims({ did: "did:plc:abc", contentHash: contentHash(record), nonce: "N", iat: 1 });
   const sig = signAttestation(claims, accessKey);
-  assert.ok(PublicKey.fromB64u(accessKey.publicKeyB64).verify(canonicalJson(claims), sig));
+  assert.ok(PublicKey.parse(accessKey.publicKey).verify(canonicalJson(claims), sig));
 
   // Tampering with the published record breaks the binding.
   const tampered = { ...record, text: record.text + " (edited)" };
@@ -86,7 +86,7 @@ test("attestedPost sends the record, its attestation, and the access cert", asyn
   assert.equal(attestation.claims.did, "did:plc:abc");
   assert.equal(record.facets, undefined, "no in-post verify link");
   assert.ok(attestation.claims.nonce, "the nonce still guards replay and keys the receipt");
-  assert.ok(PublicKey.fromB64u(accessKey.publicKeyB64).verify(canonicalJson(attestation.claims), attestation.sig));
+  assert.ok(PublicKey.parse(accessKey.publicKey).verify(canonicalJson(attestation.claims), attestation.sig));
   assert.equal(out.uri, "at://did:plc:abc/app.bsky.feed.post/xyz");
 });
 

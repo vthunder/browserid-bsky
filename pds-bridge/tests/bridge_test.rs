@@ -169,7 +169,7 @@ async fn bridge(idp: &KeyPair, revoked: &[u64]) -> (axum_test::TestServer, Arc<S
         origin: ORIGIN.to_string(),
         handle_domain: "at.browserid.test".to_string(),
         broker_url: mock_broker(idp.public_key()).await,
-        broker_key: idp.public_key(),
+        broker_keys: browserid_core::IssuerKeys::single(idp.public_key()).unwrap(),
         status_cache: cache.clone(),
         store: Store::open_in_memory().unwrap(),
         pds: PdsClient::new(mock_pds(captures.clone()).await, "admin-secret"),
@@ -440,7 +440,7 @@ async fn dropped_label_consumers_release_their_connections() {
         origin: ORIGIN.to_string(),
         handle_domain: "at.browserid.test".to_string(),
         broker_url: "https://broker.invalid".to_string(),
-        broker_key: idp.public_key(),
+        broker_keys: browserid_core::IssuerKeys::single(idp.public_key()).unwrap(),
         status_cache: Arc::new(StatusCache::new()),
         store: Store::open_in_memory().unwrap(),
         pds: PdsClient::new("http://pds.invalid".to_string(), "admin-secret"),
@@ -513,7 +513,9 @@ async fn a_warrant_status_list_is_refreshed_on_a_cold_cache() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let registrar_base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
     let registrar_uri = format!("{registrar_base}{REGISTRAR_URI_PATH}");
-    let token = StatusListToken::create(ISSUER, &registrar_uri, &list, &idp_key).unwrap();
+    // A list's issuer is the host that serves it.
+    let registrar_host = registrar_base.trim_start_matches("http://").to_string();
+    let token = StatusListToken::create(&registrar_host, &registrar_uri, &list, &idp_key).unwrap();
     let served = token.encoded().to_string();
     let app = axum::Router::new()
         .route(REGISTRAR_URI_PATH, get(move || async move { served.clone() }));
@@ -524,13 +526,14 @@ async fn a_warrant_status_list_is_refreshed_on_a_cold_cache() {
         domain: ISSUER.to_string(),
         origin: registrar_base.clone(),
         keypair: idp_key.clone(),
+        contact: None,
         oauth_key: pds_bridge::idp::oauth::ClientKey::generate(),
         scope: pds_bridge::idp::OAUTH_SCOPE.to_string(),
         doh_url: "https://example.invalid/dns-query".to_string(),
         resolve_cache: Default::default(),
         trusted_origins: vec!["https://broker.invalid".to_string()],
     });
-    let cache = Arc::new(StatusCache::new());
+    let cache = Arc::new(StatusCache::new().allow_private_hosts());
     let captures: Captures = Arc::new(std::sync::Mutex::new(Vec::new()));
     let state = BridgeState {
         origin: ORIGIN.to_string(),
@@ -538,7 +541,7 @@ async fn a_warrant_status_list_is_refreshed_on_a_cold_cache() {
         // Unreachable on purpose: if the local path bailed out, the fallback
         // to the hosted verifier could not rescue this and the test fails.
         broker_url: "http://127.0.0.1:1".to_string(),
-        broker_key: idp_key.public_key(),
+        broker_keys: browserid_core::IssuerKeys::single(idp_key.public_key()).unwrap(),
         status_cache: cache.clone(),
         store: Store::open_in_memory().unwrap(),
         pds: PdsClient::new(mock_pds(captures).await, "admin-secret"),

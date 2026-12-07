@@ -93,10 +93,14 @@ pub struct IdpState {
     /// D's public https base (the bridge origin), used to build absolute
     /// URLs: the OAuth `client_id`, the redirect URI, the status-list URI.
     pub origin: String,
-    /// D's browserid signing key (Ed25519). Signs device certs, access
+    /// D's browserid signing key (ML-DSA-44). Signs device certs, access
     /// certs, and the status list. This is the key the `_browserid` TXT
     /// record publishes and DNSSEC vouches for.
     pub keypair: KeyPair,
+    /// Email address published as `contact` in the support document: where
+    /// the attester sends notices about this issuer's key changes. Should
+    /// not be at the issuer's own domain. `IDP_CONTACT`.
+    pub contact: Option<String>,
     /// The OAuth confidential client's ES256 key, used for
     /// `private_key_jwt` client authentication. Published (public half) at
     /// the client's `jwks_uri`. Distinct from `keypair`: different
@@ -168,6 +172,7 @@ impl IdpState {
             origin: origin.trim_end_matches('/').to_string(),
             keypair,
             oauth_key,
+            contact: std::env::var("IDP_CONTACT").ok().filter(|c| !c.is_empty()),
             scope: std::env::var("IDP_OAUTH_SCOPE").unwrap_or_else(|_| OAUTH_SCOPE.to_string()),
             doh_url: std::env::var("IDP_DOH_URL")
                 .unwrap_or_else(|_| "https://cloudflare-dns.com/dns-query".to_string()),
@@ -211,7 +216,7 @@ pub fn origin_of(url: &str) -> Option<String> {
     Some(format!("{scheme}://{}", authority.to_ascii_lowercase()))
 }
 
-/// Load D's Ed25519 signing key: `IDP_SECRET` (base64url seed) beats
+/// Load D's signing key (ML-DSA-44): `IDP_SECRET` (base64url seed) beats
 /// `IDP_KEY_JSON` (whole StoredKeypair document) beats the file, and a
 /// missing file is generated. Same precedence and on-disk shape as the
 /// browserid broker and mingo-idp, so a key made by any of them is
@@ -420,7 +425,7 @@ pub(crate) mod tests {
             origin: idp.origin.clone(),
             handle_domain: "at.browserid.test".into(),
             broker_url: "https://broker.invalid".into(),
-            broker_key: KeyPair::generate().public_key(),
+            broker_keys: browserid_core::IssuerKeys::single(KeyPair::generate().public_key()).unwrap(),
             status_cache: status_cache.clone(),
             store: crate::store::Store::open_in_memory().unwrap(),
             pds: crate::pds::PdsClient::new("http://127.0.0.1:1".to_string(), "admin"),
@@ -488,6 +493,7 @@ pub(crate) mod tests {
             domain: "bsky.browserid.test".into(),
             origin: "https://bsky.browserid.test".into(),
             keypair: KeyPair::generate(),
+            contact: None,
             oauth_key: oauth::ClientKey::generate(),
             scope: OAUTH_SCOPE.into(),
             doh_url: "https://example.invalid/dns-query".into(),

@@ -10,6 +10,7 @@ repository.workspace = true
 browserid-core = { workspace = true }
 browserid-rp = { workspace = true }
 browserid-dnssec = { workspace = true }
+browserid-verifier = { workspace = true }
 
 axum = { workspace = true }
 tokio = { workspace = true }

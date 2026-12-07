@@ -40,10 +40,8 @@ type S = Arc<BridgeState>;
 
 /// `GET /.well-known/browserid` — D's support document.
 ///
-/// The `public-key` here is **advisory**. DNSSEC is the trust root: an RP
-/// discovers D's key from the signed `_browserid.bsky.browserid.me` TXT
-/// record, and this document only tells it which endpoints to call. A
-/// document that disagreed with DNS would not become authoritative.
+/// The `keys` here are untrusted on their own: a verifier keeps only those
+/// whose hash is in the authenticated `_browserid.<domain>` record.
 pub async fn well_known(State(state): State<S>) -> Response {
     match super::require_idp(&state) {
         Ok(st) => Json(support_document(st)).into_response(),
@@ -52,8 +50,9 @@ pub async fn well_known(State(state): State<S>) -> Response {
 }
 
 /// The support document as data, so it can be asserted on directly.
-pub fn support_document(_st: &IdpState) -> serde_json::Value {
-    let doc = SupportDocument::new()
+pub fn support_document(st: &IdpState) -> serde_json::Value {
+    let mut doc = SupportDocument::new()
+        .with_keys(vec![st.keypair.public_key()])
         .with_device_cert("/idp/device_cert")
         .with_access_cert("/idp/access/mint")
         .with_device_authorization("/idp/device-authorize")
@@ -63,6 +62,9 @@ pub fn support_document(_st: &IdpState) -> serde_json::Value {
         // Cross-issuer revocation (browserid-ng-ft55): a registrar's account
         // UI may send the USER here to revoke certs we issued.
         .with_device_revocation("/idp/revoke-device");
+    if let Some(contact) = &st.contact {
+        doc = doc.with_contact(contact.clone());
+    }
     serde_json::to_value(&doc).unwrap_or_else(|_| serde_json::json!({}))
 }
 
@@ -70,7 +72,7 @@ pub fn support_document(_st: &IdpState) -> serde_json::Value {
 /// (core §6.4), rebuilt per request.
 ///
 /// Rebuilding every time is deliberate, and copied from the registrar: the
-/// bitmap is tiny, Ed25519 signing is cheap, and it means `iat` is always
+/// bitmap is tiny, signing is cheap, and it means `iat` is always
 /// honest. Consumers cache by the token's own `ttl`.
 pub async fn status_list(State(state): State<S>) -> Response {
     let st = match super::require_idp(&state) {
@@ -92,34 +94,20 @@ pub async fn status_list(State(state): State<S>) -> Response {
 // Device certs
 // ---------------------------------------------------------------------------
 
-#[derive(Deserialize)]
-pub struct PubKeyJson {
-    pub algorithm: String,
-    #[serde(rename = "publicKey")]
-    pub public_key: String,
-}
+/// A public key on the wire: a typed key, `<algorithm>:<base64url>`.
+pub type PubKeyJson = String;
 
 fn parse_pubkey(p: &PubKeyJson) -> Result<PublicKey, IdpError> {
-    if p.algorithm != "Ed25519" {
-        return Err(IdpError::BadRequest(format!("unsupported algorithm: {}", p.algorithm)));
-    }
-    PublicKey::from_base64(&p.public_key)
-        .map_err(|e| IdpError::BadRequest(format!("invalid public key: {e}")))
+    PublicKey::parse(p).map_err(|e| IdpError::BadRequest(format!("invalid public key: {e}")))
 }
 
 /// Derive a stable, opaque holder from a device key, for clients that send
 /// none. Deterministic so a re-issue lands in the same device slot, and
 /// dotted so the browser can form a `<prefix>.*` login matcher.
 fn holder_for_device(device_pub: &PublicKey) -> String {
-    let clean: String = device_pub
-        .to_base64()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
-    let pre = &clean[..6.min(clean.len())];
-    let id = &clean[6.min(clean.len())..16.min(clean.len())];
-    format!("br{pre}.{id}")
+    // The key id is 16 hex characters of the key's hash.
+    let id = device_pub.key_id();
+    format!("br{}.{}", &id[..6], &id[6..])
 }
 
 /// This identity's slot in D's status list, as a ref to embed in a cert.
@@ -472,11 +460,11 @@ mod tests {
         // Named `<handle>+<tag>` agents need the agent mode advertised, or
         // the broker will not offer to provision one.
         assert_eq!(doc["agent-device-authorization"], "/idp/device-authorize");
-        // The document must carry NO key (2026-08-25 sweep): the _browserid
-        // DNSSEC record is the sole root of trust, and a TLS-served key is a
-        // downgrade vector for any verifier that reads it.
+        // The document serves the issuer key; a verifier matches it against
+        // the authenticated `_browserid` record before using it.
         let parsed: SupportDocument = serde_json::from_value(doc).unwrap();
-        assert!(parsed.public_key.is_none(), "support document must not serve a key");
+        assert_eq!(parsed.keys, vec![st.keypair.public_key()]);
+        assert!(parsed.contact.is_none());
     }
 
     const DOMAIN: &str = "bsky.browserid.test";
