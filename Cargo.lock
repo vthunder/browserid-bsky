@@ -251,6 +251,7 @@ dependencies = [
 [[package]]
 name = "browserid-agent"
 version = "0.1.0"
+source = "git+https://github.com/vthunder/browserid-ng?rev=1a309f9dc8ae2c5148d50bb1860e713278075df9#1a309f9dc8ae2c5148d50bb1860e713278075df9"
 dependencies = [
  "base64",
  "browserid-core",
@@ -266,6 +267,7 @@ dependencies = [
 [[package]]
 name = "browserid-core"
 version = "0.1.0"
+source = "git+https://github.com/vthunder/browserid-ng?rev=1a309f9dc8ae2c5148d50bb1860e713278075df9#1a309f9dc8ae2c5148d50bb1860e713278075df9"
 dependencies = [
  "base64",
  "chrono",
@@ -284,6 +286,7 @@ dependencies = [
 [[package]]
 name = "browserid-dnssec"
 version = "0.1.0"
+source = "git+https://github.com/vthunder/browserid-ng?rev=1a309f9dc8ae2c5148d50bb1860e713278075df9#1a309f9dc8ae2c5148d50bb1860e713278075df9"
 dependencies = [
  "browserid-core",
  "dnssec-prover",
@@ -300,6 +303,7 @@ dependencies = [
 [[package]]
 name = "browserid-rp"
 version = "0.1.0"
+source = "git+https://github.com/vthunder/browserid-ng?rev=1a309f9dc8ae2c5148d50bb1860e713278075df9#1a309f9dc8ae2c5148d50bb1860e713278075df9"
 dependencies = [
  "base64",
  "browserid-core",
@@ -316,6 +320,7 @@ dependencies = [
 [[package]]
 name = "browserid-verifier"
 version = "0.1.0"
+source = "git+https://github.com/vthunder/browserid-ng?rev=1a309f9dc8ae2c5148d50bb1860e713278075df9#1a309f9dc8ae2c5148d50bb1860e713278075df9"
 dependencies = [
  "browserid-core",
  "browserid-dnssec",
