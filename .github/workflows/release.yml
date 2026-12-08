@@ -31,7 +31,6 @@ jobs:
       actions: read
     outputs:
       bridge: ${{ steps.c.outputs.bridge }}
-      publish: ${{ steps.c.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +56,6 @@ jobs:
             echo "$1=$v" | tee -a "$GITHUB_OUTPUT"
           }
           app bridge  '.'  # the bridge image is the whole repo
-          app publish '^(agent-cli/|scripts/publish-status\.mjs$|\.github/workflows/publish\.yml$)'
 
   checks:
     uses: ./.github/workflows/release-candidate.yml
@@ -69,9 +67,5 @@ jobs:
     secrets: inherit
     permissions: { contents: read, packages: write }
 
-  publish:
-    needs: [changes, checks]
-    if: needs.changes.outputs.publish == 'true'
-    uses: ./.github/workflows/publish.yml
-    secrets: inherit
-    permissions: { contents: read, id-token: write }
+  # npm publishing is publish.yml, which runs by itself after this workflow
+  # succeeds (npm refuses it as a job of this one).

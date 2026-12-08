@@ -8,22 +8,35 @@
 # publish.yml.
 name: publish
 
-# Runs from release.yml after every release-candidate check passed, when
-# agent-cli changed. workflow_dispatch runs it by hand.
+# Runs on its own after every successful release on main (so only on a commit
+# that passed every release-candidate check), and publishes nothing when no
+# version is ahead. It is NOT called from release.yml as a job: npm checks the
+# trusted publisher against the workflow that started the run, so a publish
+# job inside release.yml is refused with a 404 (seen 2026-12-07).
+# workflow_dispatch runs it by hand.
 on:
-  workflow_call: {}
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [main]
   workflow_dispatch: {}
 
 jobs:
   npm:
     # Only the canonical repo publishes (forks run this file too).
-    if: github.repository == 'vthunder/browserid-bsky'
+    if: >-
+      github.repository == 'vthunder/browserid-bsky' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     permissions:
       id-token: write # OIDC for npm trusted publishing + --provenance
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit the release checked, not whatever main is by now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
