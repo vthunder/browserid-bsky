@@ -44,4 +44,4 @@ jobs:
       # Trusted publishing needs npm >= 11.5.1.
       - run: npm install -g npm@latest
       - name: publish packages whose local version is ahead (fails on drift)
-        run: node scripts/publish-status.mjs --publish
+        run: node scripts/publish-status.mjs --publish --strict # a check that errors is a failure, not a pass

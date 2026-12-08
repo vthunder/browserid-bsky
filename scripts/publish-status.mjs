@@ -114,7 +114,9 @@ async function checkNpm(pkg, work) {
 
   // Same version on both sides — the only honest check is content.
   const packed = JSON.parse(sh("npm", ["pack", "--json", "--pack-destination", work], { cwd: pkg.dir }));
-  const localTar = join(work, packed[0].filename);
+  // npm <= 11 prints an array, npm 12 an object keyed by package name.
+  const entry = Array.isArray(packed) ? packed[0] : Object.values(packed)[0];
+  const localTar = join(work, entry.filename);
   const remoteTar = join(work, "registry.tgz");
   await fetchToFile(published.dist.tarball, remoteTar);
   const diff = diffTarballs(localTar, remoteTar, join(work, "cmp"));
