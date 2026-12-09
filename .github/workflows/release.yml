@@ -13,6 +13,9 @@ name: release
 on:
   push:
     branches: [main]
+    # A push that only touches the issue tracker's files changes nothing
+    # that is built or tested.
+    paths-ignore: ['.beans/**']
   workflow_dispatch: {}
 
 # One release at a time, never cancelled half-way through a deploy.
