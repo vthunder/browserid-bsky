@@ -1,0 +1,23 @@
+# Looks every week whether the pinned base image we ship on lacks security
+# updates (scripts/base-image-check.sh, the same as in browserid-ng). GitHub
+# mails when this fails. It blocks no release.
+name: base-images
+
+on:
+  schedule:
+    - cron: "37 6 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  base-images:
+    name: pinned base images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/base-image-check.sh
